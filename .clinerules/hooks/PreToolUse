@@ -1,0 +1,63 @@
+#!/bin/bash
+
+# PreToolUse Hook: テスト修正モード保護 + .clinerules/ 保護
+# 入力: stdin から JSON（preToolUse.toolName, preToolUse.parameters.path）
+# 出力: JSON（cancel, contextModification, errorMessage）
+
+input=$(cat)
+
+# ツール名とファイルパスを取得（jq がなければ grep/sed で代替）
+if command -v jq &>/dev/null; then
+  tool_name=$(echo "$input" | jq -r '.preToolUse.toolName // empty')
+  file_path=$(echo "$input" | jq -r '.preToolUse.parameters.path // empty')
+else
+  tool_name=$(echo "$input" | grep -o '"toolName"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 | sed 's/.*"toolName"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/')
+  file_path=$(echo "$input" | grep -o '"path"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 | sed 's/.*"path"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/')
+fi
+
+# ファイル書き込み系ツールかチェック
+is_write_tool=false
+case "$tool_name" in
+  write_to_file|apply_diff) is_write_tool=true ;;
+esac
+
+# パスが空またはツールが書き込み系でない場合は許可
+if [ "$is_write_tool" = false ] || [ -z "$file_path" ]; then
+  echo '{"cancel": false}'
+  exit 0
+fi
+
+# 絶対パスを相対パスに正規化（末尾の / も除去）
+# プロジェクトルートからの相対パスに変換
+script_dir="$(cd "$(dirname "$0")" && cd ../.. && pwd)"
+case "$file_path" in
+  /*)
+    # 絶対パスの場合、プロジェクトルートを除去
+    file_path="${file_path#"$script_dir"/}"
+    ;;
+esac
+
+# 1. .clinerules/ 保護（常時有効）
+case "$file_path" in
+  .clinerules/01-project-context.md)
+    echo '{"cancel": false, "contextModification": "プロジェクト概要を変更します。内容が正しいか確認してください。"}'
+    exit 0
+    ;;
+  .clinerules/*)
+    echo '{"cancel": true, "errorMessage": ".clinerules/ のルール・ワークフロー・Hookは変更できません。"}'
+    exit 0
+    ;;
+esac
+
+# 2. テスト修正モード保護（フラグファイル存在時のみ）
+if [ -f ".cline_workspace/.fix-tests-mode" ]; then
+  case "$file_path" in
+    src/*)
+      echo '{"cancel": false, "contextModification": "現在テスト修正モードです。src/ 配下の変更は本当に必要ですか？テストコードのみの修正で解決できないか再検討してください。"}'
+      exit 0
+      ;;
+  esac
+fi
+
+# 3. それ以外は許可
+echo '{"cancel": false}'
