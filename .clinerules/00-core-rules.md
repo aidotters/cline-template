@@ -19,4 +19,4 @@
 
 ## ワークフロー
 - 詳細な作業手順は `.clinerules/workflows/` のスラッシュコマンドを使用
-- 利用可能: /brainstorm, /plan-feature, /implement, /validate, /fix-tests, /refactor, /create-docs, /update-docs, /review-docs
+- 利用可能: /brainstorm, /plan-feature, /decompose-tasks, /implement, /validate, /fix-tests, /refactor, /create-docs, /update-docs, /review-docs
